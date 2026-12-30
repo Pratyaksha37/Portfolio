@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { Menu, X } from "lucide-react";
 import { personalInfo } from "@/lib/content";
 import { getCommand, handleUnknown, commandList } from "@/lib/commands";
 import { applyTheme } from "@/lib/themes";
@@ -25,7 +26,9 @@ function TypeWriter({ content, speed = 20, onDone }: { content: ReactNode; speed
 
   useEffect(() => {
     if (fullRef.current) {
-      fullText.current = fullRef.current.textContent || "";
+      // innerText keeps line breaks between blocks, so structured output
+      // (help rows, project cards) types out line by line, not run together.
+      fullText.current = fullRef.current.innerText || fullRef.current.textContent || "";
     }
     startRef.current = Date.now();
   }, []);
@@ -63,8 +66,10 @@ function TypeWriter({ content, speed = 20, onDone }: { content: ReactNode; speed
   }
 
   return (
-    <div className="relative">
-      <div ref={fullRef} className="absolute opacity-0 pointer-events-none" aria-hidden>
+    // overflow-hidden: the invisible full copy used for measuring must not make
+    // the scroll area taller, or auto-scroll lands below the visible text.
+    <div className="relative overflow-hidden">
+      <div ref={fullRef} className="absolute inset-x-0 top-0 opacity-0 pointer-events-none" aria-hidden>
         {content}
       </div>
       <span>{displayed}</span>
@@ -90,8 +95,10 @@ export default function Terminal() {
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [isAnimating, setIsAnimating] = useState(true);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const logEndRef = useRef<HTMLDivElement>(null);
   const suggestRef = useRef<HTMLDivElement>(null);
   const logIdRef = useRef(2);
 
@@ -150,8 +157,35 @@ export default function Terminal() {
   }, []);
 
   useEffect(() => {
-    logEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = scrollRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, [logs]);
+
+  // Focus the prompt once it appears, but not on touch screens, where it
+  // would pop up the keyboard and push the header off-screen.
+  useEffect(() => {
+    if (!isAnimating && window.matchMedia("(pointer: fine)").matches) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+  }, [isAnimating]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     if (input.trim()) {
@@ -227,11 +261,22 @@ export default function Terminal() {
     }
   };
 
-  const focusInput = () => inputRef.current?.focus();
+  const focusInput = () => inputRef.current?.focus({ preventScroll: true });
 
   const handleAnimationDone = useCallback(() => {
     setIsAnimating(false);
   }, []);
+
+  const pickNavItem = (item: string) => {
+    if (item === "clear") {
+      runCommand("clear");
+    } else {
+      setInput(item);
+      setSuggestions([item]);
+      setShowSuggestions(false);
+      inputRef.current?.focus({ preventScroll: true });
+    }
+  };
 
   const navItems = [
     "help",
@@ -249,23 +294,16 @@ export default function Terminal() {
 
   return (
     <div
-      className="h-full flex flex-col bg-[var(--bg)] text-[var(--fg)] font-mono text-base md:text-lg"
+      className="h-full flex flex-col bg-black/65 text-[var(--fg)] font-mono text-base md:text-lg"
       onClick={focusInput}
     >
-      <div className="shrink-0 flex flex-wrap gap-1 px-3 pt-2 pb-1 border-b border-[var(--border)]">
+      <div className="hidden md:flex shrink-0 flex-wrap gap-1 px-3 pt-2 pb-1 border-b border-[var(--border)]">
         {navItems.map((item) => (
           <button
             key={item}
             onClick={(e) => {
               e.stopPropagation();
-              if (item === "clear") {
-                runCommand("clear");
-              } else {
-                setInput(item);
-                setSuggestions([item]);
-                setShowSuggestions(false);
-                inputRef.current?.focus();
-              }
+              pickNavItem(item);
             }}
             className="text-xs md:text-sm px-1.5 py-0.5 text-[var(--dim)] hover:text-[var(--fg)] transition-colors"
           >
@@ -274,7 +312,44 @@ export default function Terminal() {
         ))}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3 md:p-4">
+      <div
+        ref={menuRef}
+        className="md:hidden relative shrink-0 px-3 py-1.5 border-b border-[var(--border)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={() => setMenuOpen((o) => !o)}
+          aria-expanded={menuOpen}
+          aria-controls="terminal-command-menu"
+          className="flex items-center gap-2 text-sm text-[var(--dim)] hover:text-[var(--fg)] transition-colors"
+        >
+          {menuOpen ? <X size={16} /> : <Menu size={16} />}
+          commands
+        </button>
+        {menuOpen && (
+          <div
+            id="terminal-command-menu"
+            className="absolute left-3 top-full mt-1 z-30 w-48 max-h-[60dvh] overflow-y-auto bg-[#0a0a0a] border border-[var(--border)] rounded py-1"
+          >
+            {navItems.map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => {
+                  pickNavItem(item);
+                  setMenuOpen(false);
+                }}
+                className="block w-full text-left text-sm px-3 py-2 text-[var(--dim)] hover:text-[var(--fg)] hover:bg-[#151515] transition-colors"
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div ref={scrollRef} className="flex-1 overflow-y-auto overflow-x-hidden p-3 md:p-4">
         <AnimatePresence initial={false}>
           {logs.map((entry) => (
             <motion.div
@@ -285,11 +360,11 @@ export default function Terminal() {
               className="mb-1"
             >
               {entry.type === "command" ? (
-                <div>
+                <div className="flex flex-wrap gap-x-2 break-all">
                   <span className="text-[#58a6ff]">
                     {personalInfo.prompt}
                   </span>
-                  <span className="ml-2">{entry.content as string}</span>
+                  <span>{entry.content as string}</span>
                 </div>
               ) : (
                 <div className="whitespace-pre-wrap break-words">
@@ -299,7 +374,6 @@ export default function Terminal() {
             </motion.div>
           ))}
         </AnimatePresence>
-        <div ref={logEndRef} />
 
         <div className="relative mt-1">
           {showSuggestions && suggestions.length > 0 && (
@@ -323,19 +397,19 @@ export default function Terminal() {
             </div>
           )}
           {!isAnimating && (
-            <form onSubmit={handleSubmit} className="flex items-center gap-2">
+            <form onSubmit={handleSubmit} className="flex items-center gap-2 min-w-0">
               <span className="text-[#58a6ff] shrink-0 text-base md:text-lg">
                 {personalInfo.prompt}
               </span>
-              <div className="flex-1 flex items-center">
+              <div className="flex-1 min-w-0 flex items-center">
                 <input
                   ref={inputRef}
                   type="text"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  className="terminal-input flex-1 bg-transparent text-[var(--fg)] outline-none font-mono text-base md:text-lg caret-[var(--fg)]"
-                  autoFocus
+                  className="terminal-input flex-1 min-w-0 w-full bg-transparent text-[var(--fg)] outline-none font-mono text-base md:text-lg caret-[var(--fg)]"
+                  aria-label="Terminal command"
                   spellCheck={false}
                   autoComplete="off"
                 />

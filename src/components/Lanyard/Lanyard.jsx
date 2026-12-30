@@ -22,6 +22,13 @@ const BLANK_PIXEL =
 // atlas and the back face to the RIGHT half (measured from card.glb). Each
 // custom image is composited into its own half so the two faces render
 // independently, aspect-preserving (no stretching).
+// Half-size of the card's collider (see CuboidCollider below) plus a small
+// margin, used to keep the whole card inside the visible panel.
+const CARD_HALF_W = 1.35;
+const CARD_HALF_H = 1.85;
+// How much speed the card keeps when it bounces off a panel edge.
+const EDGE_BOUNCE = 0.35;
+
 const FRONT_UV_RECT = { x: 0, y: 0, w: 0.5, h: 0.755 };
 const BACK_UV_RECT = { x: 0.5, y: 0, w: 0.5, h: 0.757 };
 
@@ -34,7 +41,8 @@ export default function Lanyard({
   backImage = null,
   imageFit = 'cover',
   lanyardImage = null,
-  lanyardWidth = 1
+  lanyardWidth = 1,
+  grayscale = true
 }) {
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
 
@@ -61,6 +69,7 @@ export default function Lanyard({
             imageFit={imageFit}
             lanyardImage={lanyardImage}
             lanyardWidth={lanyardWidth}
+            grayscale={grayscale}
           />
         </Physics>
         <Environment blur={0.75}>
@@ -105,7 +114,8 @@ function Band({
   backImage = null,
   imageFit = 'cover',
   lanyardImage = null,
-  lanyardWidth = 1
+  lanyardWidth = 1,
+  grayscale = true
 }) {
   const band = useRef(),
     fixed = useRef(),
@@ -162,12 +172,12 @@ function Band({
     };
 
     if (frontImage && frontTex.image) {
-      ctx.filter = "grayscale(100%)";
+      if (grayscale) ctx.filter = "grayscale(100%)";
       drawFitted(frontTex.image, FRONT_UV_RECT);
       ctx.filter = "none";
     }
     if (backImage && backTex.image) {
-      ctx.filter = "grayscale(100%)";
+      if (grayscale) ctx.filter = "grayscale(100%)";
       drawFitted(backTex.image, BACK_UV_RECT);
       ctx.filter = "none";
     }
@@ -178,7 +188,7 @@ function Band({
     composite.anisotropy = 16;
     composite.needsUpdate = true;
     return composite;
-  }, [frontImage, backImage, imageFit, frontTex, backTex, materials.base.map]);
+  }, [frontImage, backImage, imageFit, grayscale, frontTex, backTex, materials.base.map]);
   const [curve] = useState(
     () =>
       new THREE.CatmullRomCurve3([new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()])
@@ -202,12 +212,30 @@ function Band({
   }, [hovered, dragged]);
 
   useFrame((state, delta) => {
+    // Visible area at the card's depth (z = 0), shrunk by the card's size, so
+    // the card can never be dragged or thrown out of the panel.
+    const maxX = Math.max(0, state.viewport.width / 2 - CARD_HALF_W);
+    const maxY = Math.max(0, state.viewport.height / 2 - CARD_HALF_H);
+    const clamp = (v, lim) => Math.min(lim, Math.max(-lim, v));
+
     if (dragged) {
       vec.set(state.pointer.x, state.pointer.y, 0.5).unproject(state.camera);
       dir.copy(vec).sub(state.camera.position).normalize();
       vec.add(dir.multiplyScalar(state.camera.position.length()));
       [card, j1, j2, j3, fixed].forEach(ref => ref.current?.wakeUp());
-      card.current?.setNextKinematicTranslation({ x: vec.x - dragged.x, y: vec.y - dragged.y, z: vec.z - dragged.z });
+      card.current?.setNextKinematicTranslation({
+        x: clamp(vec.x - dragged.x, maxX),
+        y: clamp(vec.y - dragged.y, maxY),
+        z: vec.z - dragged.z
+      });
+    } else if (card.current) {
+      // After release: bounce softly off the panel edges instead of flying out.
+      const t = card.current.translation();
+      const v = card.current.linvel();
+      let { x: vx, y: vy } = v;
+      if ((t.x > maxX && vx > 0) || (t.x < -maxX && vx < 0)) vx = -vx * EDGE_BOUNCE;
+      if ((t.y > maxY && vy > 0) || (t.y < -maxY && vy < 0)) vy = -vy * EDGE_BOUNCE;
+      if (vx !== v.x || vy !== v.y) card.current.setLinvel({ x: vx, y: vy, z: v.z }, true);
     }
     if (fixed.current) {
       [j1, j2].forEach(ref => {

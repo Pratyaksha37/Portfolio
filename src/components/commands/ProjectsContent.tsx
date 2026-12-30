@@ -48,7 +48,7 @@ export function ProjectsContent({ args }: { args?: string }) {
         </div>
       ))}
       <div className="text-[var(--dim)] text-xs mt-2">
-        Type &apos;projects &lt;n&gt;&apos; for full project details.
+        Type &apos;project &lt;n&gt;&apos; (e.g. &apos;project 1&apos;) for full project details.
       </div>
     </div>
   );

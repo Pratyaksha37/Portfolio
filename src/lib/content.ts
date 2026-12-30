@@ -5,7 +5,7 @@ export const personalInfo = {
 };
 
 export const welcomeLines = [
-  `Hi, I'm Pratyaksha Shastri, an AI Engineer & Full-Stack Developer. Welcome to my interactive portfolio terminal! Type 'help' to see available commands.`,
+  `Hi, I'm Pratyaksha Shastri, an AI Engineer & Full-Stack Developer.\nWelcome to my interactive portfolio terminal! Type 'help' to see available commands.`,
 ];
 
 export const aboutLines = [
@@ -147,7 +147,7 @@ export const helpLines = [
   "",
   "  about           Show information about me",
   "  projects        Display my projects",
-  "  projects <n>    Show details for project #n",
+  "  project <n>     Show details for project #n",
   "  skills          List my technical skills",
   "  experience      Show my work experience",
   "  education       View my education background",

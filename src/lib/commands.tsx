@@ -21,6 +21,7 @@ const commandModules: Record<string, CommandHandler> = {
   help: () => <HelpContent />,
   about: () => <AboutContent />,
   projects: (args?: string) => <ProjectsContent args={args} />,
+  project: (args?: string) => <ProjectsContent args={args} />,
   skills: () => <SkillsContent />,
   experience: () => <ExperienceContent />,
   education: () => <EducationContent />,
@@ -64,12 +65,14 @@ const commandModules: Record<string, CommandHandler> = {
 export const commandList = Object.keys(commandModules).sort();
 
 export function getCommand(name: string): { handler: CommandHandler; args?: string } | undefined {
-  if (name in commandModules) {
-    return { handler: commandModules[name] };
+  const trimmed = name.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower in commandModules) {
+    return { handler: commandModules[lower] };
   }
 
-  const parts = name.split(/\s+/);
-  const base = parts[0];
+  const parts = trimmed.split(/\s+/);
+  const base = parts[0].toLowerCase();
   if (base in commandModules) {
     return { handler: commandModules[base], args: parts.slice(1).join(" ") };
   }

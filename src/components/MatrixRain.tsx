@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 
 type MatrixRainProps = {
-  /** Glyph color (any CSS color). */
+  /** Glyph color (any CSS color). Defaults to the site's --fg text color. */
   color?: string;
   /** Glyph size in CSS pixels; also the column width. */
   fontSize?: number;
@@ -20,11 +20,11 @@ const GLYPHS =
   "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン0123456789ABCDEF<>/{}[]=+*";
 
 export default function MatrixRain({
-  color = "#00ff66",
+  color,
   fontSize = 16,
   fps = 24,
   fade = 0.08,
-  opacity = 0.55,
+  opacity = 0.85,
   className = "",
 }: MatrixRainProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -38,6 +38,22 @@ export default function MatrixRain({
     const reduceMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches;
+
+    // Same green as the terminal text; follows `theme <name>` changes.
+    const readFg = () =>
+      color ??
+      (getComputedStyle(document.documentElement)
+        .getPropertyValue("--fg")
+        .trim() ||
+        "#00ff66");
+    let glyphColor = readFg();
+    const themeObserver = new MutationObserver(() => {
+      glyphColor = readFg();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "style"],
+    });
 
     let width = 0;
     let height = 0;
@@ -78,7 +94,7 @@ export default function MatrixRain({
         if (y >= 0) {
           const ch = GLYPHS[(Math.random() * GLYPHS.length) | 0];
           // Bright head, regular body.
-          ctx.fillStyle = Math.random() > 0.975 ? "#d9ffe8" : color;
+          ctx.fillStyle = Math.random() > 0.975 ? "#ffffff" : glyphColor;
           ctx.fillText(ch, i * fontSize, y * fontSize);
         }
         if (y > rows && Math.random() > 0.975) {
@@ -116,6 +132,7 @@ export default function MatrixRain({
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      themeObserver.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [color, fontSize, fps, fade]);
